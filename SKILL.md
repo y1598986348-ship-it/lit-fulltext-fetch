@@ -1,7 +1,7 @@
 ---
 name: lit-fulltext-fetch
-description: Fetch readable full-text academic papers lawfully from OpenAlex/Europe PMC (English OA by DOI) and authorized Chromium browser sessions (HTML reader via CDP for Chinese literature), then extract clean UTF-8 text from PDF/XML/HTML. Use when users ask to batch-fetch full texts for a specified list of papers for deep reading, literature review, or Obsidian/LLM-Wiki ingestion.
-version: 1.0.0
+description: Screen candidate academic papers against configurable quality gates (recency, core journals, evidence hierarchy, DOI verification), fetch readable full texts lawfully from OpenAlex/Europe PMC (English OA) and authorized Chromium browser sessions (HTML reader via CDP for Chinese literature), and extract clean UTF-8 text from PDF/XML/HTML. Use when users ask to find verified high-quality papers, batch-fetch full texts, or prepare papers for deep reading and Obsidian/LLM-Wiki ingestion.
+version: 1.1.0
 license: MIT
 metadata:
   tags: [papers, fulltext, openalex, europepmc, cdp, cnki, literature-review]
@@ -14,10 +14,23 @@ metadata:
 ## 路线总览
 
 ```text
-英文（DOI）  → OpenAlex 查 OA → 下载 PDF（校验 %PDF-）→ 失败回退 Europe PMC fullTextXML
+0. 质量门槛筛选与真伪核验（默认近 5 年 + 核心/主流期刊 + DOI/官网核验）
+      ↓
+英文（DOI）  → OpenAlex 查 OA（可选 --min-year / --min-cited）→ 下载 PDF（校验 %PDF-）→ 失败回退 Europe PMC fullTextXML
 中文（题名） → 用户已登录的独立调试浏览器（CDP）→ 详情页真实点击「HTML阅读」→ 提取正文
 已有文件     → scripts/extract_text.py（PDF / XML / HTML → 统一清洗为 UTF-8 .txt）
 ```
+
+## 0. 文献质量门槛与真伪核验（Quality Gate，必做）
+
+在抓取全文前，先按以下默认标准筛选候选文献（用户有明确要求时按用户指定范围覆盖）：
+
+1. **年份窗口**：默认优先**近 5 年**发表的文献；仅对领域奠基性文献、权威指南或国际共识显式豁免并标注原因。英文脚本支持 `--min-year YYYY` 自动过滤。
+2. **期刊质量门槛**：
+   - **中文文献**：优先 **北大核心 / CSSCI / CSCD / 权威学会核心期刊**；警惕并剔除在国际索引（如 OpenAlex）中混入的低质中文掠夺性/水刊。
+   - **英文文献**：优先 **PubMed / SCI / SSCI** 收录的主流同行评审期刊；过滤无 DOI、无卷期页或明显缺乏审稿记录的条目；可选 `--min-cited N` 筛选高影响文献。
+3. **证据等级优先级**：Meta 分析 / 系统评价 > 随机对照试验（RCT）> 大样本前瞻性队列 > 普通横断面调查 > 叙事性综述。
+4. **真伪核验红线（防 AI 幻觉假文献）**：所有进入抓取清单的论文必须先通过 **DOI / OpenAlex / CrossRef / 期刊官网** 确认真实存在且标题与年份匹配，未核验通过者不得入库。
 
 ## 合规与边界（必须遵守）
 
@@ -29,11 +42,12 @@ metadata:
 ## 1. 英文文献（OA / PMC，无需登录）
 
 ```bash
-python scripts/oa_en_fetch.py dois.json --out en_out --email you@example.org --skip-existing
+python scripts/oa_en_fetch.py dois.json --out en_out --email you@example.org --min-year 2021 --skip-existing
 ```
 
 - 输入格式见 `examples/dois.example.json`（支持纯 DOI 字符串数组，或 `{doi, name}` 对象数组）。
-- 先查 `https://api.openalex.org/works/doi:{doi}` 获取 `best_oa_location.pdf_url` / `oa_url`。
+- 先查 `https://api.openalex.org/works/doi:{doi}` 获取 `publication_year`、`cited_by_count`、`journal`、`best_oa_location.pdf_url` / `oa_url`。
+- 指定 `--min-year` 或 `--min-cited` 时，未达标文献自动跳过并标记 `SKIP_QUALITY`（记录至 `result.json`）。
 - **校验 `%PDF-` 头**：许多 2–6 KB 的所谓 PDF 响应其实是拦截/挑战 HTML 页。
 - 若 PDF 不可用，自动查询 Europe PMC API 获取 `PMCID` 并拉取 `fullTextXML`（遇 503 自动退避重试）。
 - 若浏览器打开英文页被自动翻译成中文，可先用 `Emulation.setLocaleOverride({locale: 'en-US'})` + reload，或通过同源 `fetch(location.href)` 取原始 HTML。

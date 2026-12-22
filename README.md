@@ -4,8 +4,11 @@
 
 它提供两条轻量级路线，把你明确列出的文献清单转化为可读、可检索的纯文本（`.txt`），方便后续精读或入库（如搭配 [obsidian-llm-wiki](https://github.com/) 使用）：
 
+## 核心功能与质量门槛（Quality Gate）
+
+- **质量筛选与真伪核验**：内置默认质量门槛指南——优先**近 5 年**、**中文核心（北大核心/CSSCI/CSCD/权威学会刊）与英文主流同行评审（PubMed/SCI/SSCI）**、按证据等级排序，并强制通过 DOI / OpenAlex / 期刊官网核验真伪，杜绝假文献与水刊。
 - **中文文献（合法已登录会话）**：通过独立调试 Profile 的 Chromium 系浏览器（Edge / Chrome），利用 CDP 在「HTML 阅读」页提取全文文本（不额外消耗 PDF/CAJ 下载配额）。
-- **英文文献（开放获取 OA）**：按 DOI 调用 **OpenAlex API** 查询开放获取链接（校验 `%PDF-` 文件头），失败后自动回退至 **Europe PMC** 获取 `fullTextXML`。
+- **英文文献（开放获取 OA）**：按 DOI 调用 **OpenAlex API** 校验元数据与开放获取链接（支持 `--min-year` / `--min-cited` 自动门槛，校验 `%PDF-` 文件头），失败后自动回退至 **Europe PMC** 获取 `fullTextXML`。
 - **统一文本提纯**：将已下载的 PDF / XML / HTML 统一提取并清洗为 UTF-8 纯文本。
 
 ## 合规与边界声明
@@ -60,11 +63,13 @@ pip install -r requirements.txt
 准备 `dois.json`（参考 [`examples/dois.example.json`](examples/dois.example.json)），运行：
 
 ```bash
-python scripts/oa_en_fetch.py examples/dois.example.json --out en_out --email you@example.org
+python scripts/oa_en_fetch.py examples/dois.example.json --out en_out --email you@example.org --min-year 2021
 ```
 
 常用参数：
 - `--email`：传递给 OpenAlex API 的联系邮箱（Polite Pool）
+- `--min-year`：可选年份下限（如 `2021`），低于该年份自动标记 `SKIP_QUALITY`
+- `--min-cited`：可选最低被引数过滤
 - `--skip-existing`：跳过已成功提取（`>2000` 字符）的同名文件
 - `--insecure`：仅在特殊代理/证书环境下跳过 TLS 校验（默认开启校验）
 

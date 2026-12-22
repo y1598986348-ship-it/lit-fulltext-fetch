@@ -6,7 +6,7 @@ Usage:
     python oa_en_fetch.py dois.json [--out en_out] [--email you@example.org]
 
 Input format (dois.json):
-    ["10.1038/s41598-021-90869-1", {"doi": "10.1186/...", "name": "Author2024-Short"}]
+    ["10.xxxx/example.2024.001", {"doi": "10.xxxx/example.2025.002", "name": "Author2025-Short"}]
 """
 
 from __future__ import annotations
@@ -70,7 +70,12 @@ def query_openalex(doi: str, email: str, verify_tls: bool = True) -> dict[str, A
         if r.status_code != 200:
             return None
         j = r.json()
+        primary = (j.get("primary_location") or {}).get("source") or {}
         return {
+            "title": j.get("title") or "",
+            "year": j.get("publication_year"),
+            "cited": j.get("cited_by_count"),
+            "journal": primary.get("display_name") or "",
             "is_oa": (j.get("open_access") or {}).get("is_oa"),
             "oa_url": (j.get("open_access") or {}).get("oa_url") or "",
             "pdf_url": (j.get("best_oa_location") or {}).get("pdf_url") or "",
@@ -134,6 +139,8 @@ def main() -> int:
     ap.add_argument("--email", default="research@example.org", help="Contact email for OpenAlex polite pool")
     ap.add_argument("--delay", type=float, default=0.6, help="Seconds between requests")
     ap.add_argument("--min-chars", type=int, default=2000, help="Minimum text length to count as success")
+    ap.add_argument("--min-year", type=int, default=None, help="Optional publication year lower bound (quality gate)")
+    ap.add_argument("--min-cited", type=int, default=None, help="Optional minimum citation count (quality gate)")
     ap.add_argument("--skip-existing", action="store_true", help="Skip items with existing valid txt")
     ap.add_argument("--insecure", action="store_true", help="Disable TLS certificate verification")
     args = ap.parse_args()
@@ -159,8 +166,26 @@ def main() -> int:
 
         text: str | None = None
         oa = query_openalex(doi, args.email, verify_tls=verify_tls)
+        row["title"] = (oa or {}).get("title", "")
+        row["year"] = (oa or {}).get("year")
+        row["cited"] = (oa or {}).get("cited")
+        row["journal"] = (oa or {}).get("journal", "")
         row["is_oa"] = (oa or {}).get("is_oa")
         row["oa_url"] = (oa or {}).get("oa_url", "")
+
+        # Optional quality gate check
+        year_val = row["year"]
+        cited_val = row["cited"]
+        if args.min_year is not None and year_val is not None and year_val < args.min_year:
+            row.update(status="SKIP_QUALITY", hint=f"year {year_val} < min_year {args.min_year}")
+            results.append(row)
+            print(f"[{i}/{len(items)}] SKIP_Q {'':7} {name[:44]} year={year_val}", flush=True)
+            continue
+        if args.min_cited is not None and cited_val is not None and cited_val < args.min_cited:
+            row.update(status="SKIP_QUALITY", hint=f"cited {cited_val} < min_cited {args.min_cited}")
+            results.append(row)
+            print(f"[{i}/{len(items)}] SKIP_Q {'':7} {name[:44]} cited={cited_val}", flush=True)
+            continue
 
         for url in ((oa or {}).get("pdf_url"), (oa or {}).get("oa_url")):
             data = try_download_pdf(url, verify_tls=verify_tls)
@@ -200,7 +225,8 @@ def main() -> int:
         json.dumps(results, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n"
     )
     ok = sum(1 for r in results if r["status"] in {"OK", "SKIP"})
-    print(f"\nDone: {ok}/{len(items)} available")
+    skipped_q = sum(1 for r in results if r["status"] == "SKIP_QUALITY")
+    print(f"\nDone: {ok}/{len(items)} available (quality-filtered: {skipped_q})")
     return 0
 
 
