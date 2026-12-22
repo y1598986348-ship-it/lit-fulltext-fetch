@@ -38,7 +38,7 @@ lit-fulltext-fetch/
 ### 1. 安装 Skill 到你的 Agent
 
 ```bash
-git clone https://github.com/<your-username>/lit-fulltext-fetch.git
+git clone https://github.com/y1598986348-ship-it/lit-fulltext-fetch.git
 ```
 
 复制到对应技能目录即可（例如 `~/.agents/skills/lit-fulltext-fetch` 或 `~/.claude/skills/lit-fulltext-fetch`）。
